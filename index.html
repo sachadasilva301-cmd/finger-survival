@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Finger Survival</title>
+
+<style>
+body {
+  margin:0;
+  overflow:hidden;
+  background:#0b0e16;
+  font-family:Arial;
+}
+
+/* CANVAS FULL SCREEN MOBILE */
+canvas {
+  display:block;
+  margin:auto;
+  background:#111827;
+}
+
+/* MENU */
+#menu {
+  position:fixed;
+  width:100%;
+  height:100%;
+  background:#05060a;
+  color:white;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:center;
+}
+
+button {
+  padding:14px 28px;
+  font-size:20px;
+  border:none;
+  border-radius:12px;
+  background:#00f5ff;
+  margin-top:10px;
+}
+
+/* UI */
+#ui {
+  position:fixed;
+  top:10px;
+  left:10px;
+  color:white;
+  background:rgba(0,0,0,0.4);
+  padding:10px;
+  border-radius:8px;
+  display:none;
+  font-size:14px;
+}
+
+/* GAME OVER */
+#gameOver {
+  position:fixed;
+  width:100%;
+  height:100%;
+  display:none;
+  justify-content:center;
+  align-items:center;
+  flex-direction:column;
+  background:rgba(0,0,0,0.85);
+  color:white;
+}
+</style>
+</head>
+
+<body>
+
+<!-- MENU -->
+<div id="menu">
+  <h1>🎮 Finger Survival</h1>
+  <button onclick="startGame()">PLAY</button>
+</div>
+
+<!-- UI -->
+<div id="ui">
+🏆 Score: <span id="score">0</span>
+</div>
+
+<!-- GAME OVER -->
+<div id="gameOver">
+  <div style="font-size:42px;">💀 GAME OVER</div>
+  <div id="finalScore"></div>
+  <button onclick="restart()">RETRY</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// 📱 FULL SCREEN FIX
+function resize(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+// UI
+const menu = document.getElementById("menu");
+const ui = document.getElementById("ui");
+const gameOverUI = document.getElementById("gameOver");
+const scoreUI = document.getElementById("score");
+const finalScoreUI = document.getElementById("finalScore");
+
+// ================= STATE =================
+let state = "menu";
+let player, enemies, target, score;
+
+// ================= AUDIO (MOBILE SAFE) =================
+let audioCtx;
+let musicTimer;
+
+function initAudio(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if(audioCtx.state === "suspended"){
+    audioCtx.resume();
+  }
+}
+
+function tone(){
+  if(state !== "game") return;
+
+  let stress = Math.min(score / 35, 1);
+
+  let osc = audioCtx.createOscillator();
+  let gain = audioCtx.createGain();
+
+  osc.type = "square";
+  osc.frequency.value = 100 + Math.random()*90 + stress*280;
+  gain.gain.value = 0.03 + stress*0.12;
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.08);
+}
+
+function musicLoop(){
+  if(state !== "game") return;
+
+  tone();
+
+  let stress = Math.min(score / 35, 1);
+  musicTimer = setTimeout(musicLoop, 180 - stress*120);
+}
+
+function stopMusic(){
+  clearTimeout(musicTimer);
+}
+
+// ================= INIT GAME =================
+function init(){
+  player = { x:canvas.width/2, y:canvas.height/2, size:18 };
+  target = { x:player.x, y:player.y };
+  enemies = [];
+  score = 0;
+}
+
+// ================= START =================
+function startGame(){
+  state = "game";
+
+  menu.style.display = "none";
+  ui.style.display = "block";
+  gameOverUI.style.display = "none";
+
+  init();
+
+  initAudio();
+  stopMusic();
+  musicLoop();
+}
+
+// ================= INPUT =================
+function setTarget(x,y){
+  const r = canvas.getBoundingClientRect();
+  target.x = x - r.left;
+  target.y = y - r.top;
+}
+
+canvas.addEventListener("mousemove", e => setTarget(e.clientX,e.clientY));
+canvas.addEventListener("touchmove", e => {
+  setTarget(e.touches[0].clientX,e.touches[0].clientY);
+});
+
+// ================= ENEMIES =================
+function spawnEnemy(){
+  enemies.push({
+    x: Math.random()*canvas.width,
+    y: Math.random()*canvas.height,
+    size: 18,
+    speed: 1.3 + score*0.02
+  });
+}
+
+setInterval(()=>{
+  if(state==="game"){
+    spawnEnemy();
+    if(Math.random()>0.7) spawnEnemy();
+  }
+},500);
+
+// ================= COLLISION =================
+function collide(a,b){
+  return a.x < b.x + b.size &&
+         a.x + a.size > b.x &&
+         a.y < b.y + b.size &&
+         a.y + a.size > b.y;
+}
+
+// ================= GAME OVER =================
+function gameOver(){
+  state = "gameover";
+
+  gameOverUI.style.display = "flex";
+  finalScoreUI.innerText = "Score: " + score.toFixed(1);
+
+  stopMusic();
+}
+
+// ================= UPDATE =================
+function update(){
+  if(state !== "game") return;
+
+  score += 0.02;
+
+  player.x += (target.x - player.x) * 0.15;
+  player.y += (target.y - player.y) * 0.15;
+
+  enemies.forEach(e=>{
+    let dx = player.x - e.x;
+    let dy = player.y - e.y;
+    let d = Math.sqrt(dx*dx + dy*dy);
+
+    e.x += (dx/d) * e.speed;
+    e.y += (dy/d) * e.speed;
+
+    if(collide(player,e)){
+      gameOver();
+    }
+  });
+
+  scoreUI.innerText = score.toFixed(1);
+}
+
+// ================= DRAW =================
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(state !== "game") return;
+
+  ctx.fillStyle="#00f5ff";
+  ctx.fillRect(player.x,player.y,player.size,player.size);
+
+  enemies.forEach(e=>{
+    ctx.fillStyle="#ff3b3b";
+    ctx.fillRect(e.x,e.y,e.size,e.size);
+  });
+}
+
+// ================= LOOP =================
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+
+// ================= RESTART =================
+function restart(){
+  state = "menu";
+  menu.style.display = "flex";
+  ui.style.display = "none";
+  gameOverUI.style.display = "none";
+}
+</script>
+
+</body>
+</html>
